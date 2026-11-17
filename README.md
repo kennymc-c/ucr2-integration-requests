@@ -38,7 +38,6 @@ Using [uc-integration-api](https://github.com/aitatoi/integration-python-library
 - [Installation](#installation)
   - [Run on the remote as a custom integration driver](#run-on-the-remote-as-a-custom-integration-driver)
     - [Limitations / Disclaimer](#limitations--disclaimer)
-      - [Missing firmware features](#missing-firmware-features)
     - [1 - Download integration driver](#1---download-integration-driver)
     - [2 - Upload \& installation](#2---upload--installation)
       - [Upload in Web Configurator](#upload-in-web-configurator)
@@ -209,7 +208,7 @@ Power state handling is currently not working with send command and send command
 
 #### ⚠️ Important
 
-- Please **backup your configuration** somewhere else if you're running the integration as a custom integration on the remote as custom integrations are not yet included in the remote backup file
+- If you have installed this integration on a remote running a **firmware older than 2.13.0 please backup your custom entities configuration somewhere else** as custom integrations are not included in backup files created with older firmware versions
 - The name for the ```On``` and ```Off``` features have to be written in quotes as they get converted into boolean values otherwise
 - If you have any special characters (like in regular expressions) or the words ```true, false, yes, no, on, off, null``` in your command parameters or names it's advised to put it in quotes as well
 - The ```On``` and ```Off``` features have to be always used together and not separately
@@ -294,10 +293,6 @@ Entity1:
 #### Limitations / Disclaimer
 
 *⚠️ This integration requires firmware version 2.8.3 or newer. Installing firmware versions above 1.7.14 for Remote Two currently need beta updates to be enabled.*
-
-##### Missing firmware features
-
-- The configuration file of custom integrations are not included in backups.
 
 #### 1 - Download integration driver
 
