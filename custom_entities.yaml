@@ -39,3 +39,22 @@ Entity1:
     Inputs:
     - INPUT_1: Video Input 1
     - INPUT_2
+  Numbers:
+    Brightness:
+      set_cmd:
+        Type: post
+        Parameter:
+          url: http://102.168.1.103/api/commands
+          json:
+            brightness: ${value}
+            duration: ${duration}
+        value_regex: '"json"\s*:\s*\{\s*"brightness"\s*:\s*([0-9]+(?:\.[0-9]+)?)'
+      get_cmd:
+        Type: get
+        Parameter: http://102.168.1.103/api/get?brightness
+      options:
+        min: 0
+        max: 100
+        step: 1
+        unit: "%"
+      transition: true

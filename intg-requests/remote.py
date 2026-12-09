@@ -53,7 +53,16 @@ async def update_remote_state(entity_id: str, cmd_id: str):
 
 
 async def send_command(entity_id: str, entity_config: dict[str, Any], command: str = None) -> ucapi.StatusCodes:
-    """Send a command depending on the command type from the custom entities configuration"""
+    """Send a command and return its status code."""
+    return (await send_command_with_response(entity_id, entity_config, command))[0]
+
+
+async def send_command_with_response(
+    entity_id: str,
+    entity_config: dict[str, Any],
+    command: str = None,
+) -> tuple[ucapi.StatusCodes, str | None]:
+    """Send a command and return its status code and response body when available."""
 
     features = entity_config.get("Features").keys()
     simple_commands = entity_config.get("Simple Commands").keys()
@@ -70,29 +79,29 @@ async def send_command(entity_id: str, entity_config: dict[str, Any], command: s
         cmd_param = entity_config.get("Simple Commands").get(command).get("Parameter")
     else:
         _LOG.error(f"Feature or simple command {command} not configured in custom entity {entity_id}")
-        return ucapi.StatusCodes.NOT_IMPLEMENTED
+        return ucapi.StatusCodes.NOT_IMPLEMENTED, None
 
     match cmd_type:
         case "wol":
-            cmd_status = await commands.wol(cmd_param)
+            return await commands.wol(cmd_param), None
 
         case "tcp-text":
-            cmd_status = await commands.tcp_text(cmd_param, entity_config)
+            return await commands.tcp_text_with_response(cmd_param, entity_config)
 
         case "get" | "post" | "put" | "delete" | "patch" | "head":
             http_method = cmd_type
             _LOG.info(f"Executing HTTP request with method {http_method} and parameter {cmd_param}")
             # Use asyncio.gather() to run the function in a separate thread and use asyncio.sleep(0) to prevent blocking the event loop
             # This is needed because the Python requests library is blocking and we want to run it in a non-blocking way
-            cmd_status = await asyncio.gather(asyncio.to_thread(commands.http_request, http_method, cmd_param), asyncio.sleep(0))
-            #Return the return value of rq_cmd which is the first command in asyncio.gather()
-            return cmd_status[0]
+            command_result = await asyncio.gather(
+                asyncio.to_thread(commands.http_request_with_response, http_method, cmd_param),
+                asyncio.sleep(0),
+            )
+            return command_result[0]
 
         case _:
             _LOG.error(f"Unknown command type {cmd_type} for custom entity {entity_id}")
-            return ucapi.StatusCodes.BAD_REQUEST
-
-    return cmd_status
+            return ucapi.StatusCodes.BAD_REQUEST, None
 
 
 
@@ -224,6 +233,8 @@ async def custom_remote_cmd_handler(entity: ucapi.Remote, cmd_id: str, _params: 
 
         case ucapi.remote.Commands.SEND_CMD | ucapi.remote.Commands.SEND_CMD_SEQUENCE:
             cmd_status = await handle_params(entity_id=entity.id, entity_config=entity_config, _params=_params)
+            if cmd_status == ucapi.StatusCodes.OK:
+                await update_remote_state(entity_id=entity.id, cmd_id=_params.get("command").lower())
             return cmd_status
 
         case _:

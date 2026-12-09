@@ -1,6 +1,7 @@
 """This module contains some fixed variables, the Setup class which includes all fixed and customizable variables"""
 
 import json
+import math
 import os
 import re
 import logging
@@ -29,6 +30,13 @@ def get_custom_select_entity_id(entity_name: str, select_name: str) -> str:
     """Return the entity id for a custom select name."""
     return _normalize_entity_id(
         f'{Setup.get("custom_entities_select_prefix")}{entity_name.lower()}-{select_name.lower()}'
+    )
+
+
+def get_custom_number_entity_id(entity_name: str, number_name: str) -> str:
+    """Return the entity id for a custom number name."""
+    return _normalize_entity_id(
+        f'{Setup.get("custom_entities_number_prefix")}{entity_name.lower()}-{number_name.lower()}'
     )
 
 
@@ -100,9 +108,66 @@ def check_duplicate_yaml_simple_commands(yaml_text: str):
 
 
 
+def _normalize_number_command(command, path, allowed_types, errors):
+    """Validate and normalize an inline command used by a number entity."""
+    if not isinstance(command, dict):
+        errors.append(f"{path} requires a command mapping.")
+        return {}
+
+    normalized_command = {}
+    for key, value in command.items():
+        normalized_key = str(key).lower()
+        if normalized_key not in {"type", "parameter", "value_regex"}:
+            errors.append(f"Invalid entry '{key}' in {path}. Only Type, Parameter and value_regex are allowed.")
+        elif normalized_key in normalized_command:
+            errors.append(f"Duplicate command entry '{key}' in {path}.")
+        else:
+            normalized_command[normalized_key] = value
+
+    value_regex = normalized_command.get("value_regex")
+    if value_regex is not None:
+        if not isinstance(value_regex, str) or not value_regex:
+            errors.append(f"value_regex in {path} must be a non-empty regular expression.")
+        else:
+            try:
+                re.compile(value_regex)
+            except re.error as error:
+                errors.append(f"Invalid value_regex in {path}: {error}")
+
+    command_type = normalized_command.get("type")
+    if not isinstance(command_type, str) or command_type.lower() not in allowed_types:
+        errors.append(f"Invalid or missing command Type in {path}. Only {sorted(allowed_types)} are allowed.")
+    else:
+        normalized_command["Type"] = command_type.lower()
+
+    if "parameter" not in normalized_command:
+        errors.append(f"The command in {path} requires a Parameter.")
+    else:
+        normalized_command["Parameter"] = normalized_command["parameter"]
+
+    return {
+        key: value
+        for key, value in normalized_command.items()
+        if key in {"Type", "Parameter", "value_regex"}
+    }
+
+
+def _contains_placeholder(value, placeholder):
+    if isinstance(value, str):
+        return f"${{{placeholder}}}" in value
+    if isinstance(value, dict):
+        return any(_contains_placeholder(item, placeholder) for item in value.values())
+    if isinstance(value, list):
+        return any(_contains_placeholder(item, placeholder) for item in value)
+    return False
+
+
 def validate_custom_entities(entities, allowed_second_level, allowed_fourth_level, allowed_types, allowed_features):
     """Validates the custom entities configuration against the allowed second level, fourth level keys and command types and duplicate simple command names."""
     errors = []
+    number_option_names = {option.value for option in ucapi.number.Options}
+    number_device_classes = {device_class.value for device_class in ucapi.number.DeviceClasses}
+    number_display_modes = {mode.value for mode in ucapi.number.DisplayMode}
 
     for entity_name, entity_config in entities.items():
 
@@ -226,6 +291,146 @@ def validate_custom_entities(entities, allowed_second_level, allowed_fourth_leve
 
         entity_config["Selects"] = new_selects
 
+        # A number entity owns its set-value command so its value placeholders stay scoped to it.
+        numbers = entity_config.get("Numbers", {}) or entity_config.get("numbers", {})
+        if not isinstance(numbers, dict):
+            errors.append(f"Numbers in entity '{entity_name}' must be a mapping.")
+            numbers = {}
+        new_numbers = {}
+        for number_name, number_config in numbers.items():
+            path = f"Numbers -> {number_name} of entity '{entity_name}'"
+            if not isinstance(number_config, dict):
+                errors.append(f"{path} must be a mapping.")
+                continue
+
+            normalized_config = {}
+            for key, value in number_config.items():
+                normalized_key = str(key).lower()
+                if normalized_key not in {
+                    "set_cmd", "get_cmd", "value_regex", "transition", "device_class", "options"
+                }:
+                    errors.append(
+                        f"Invalid entry '{key}' in {path}. Only set_cmd, get_cmd, value_regex, transition, device_class and options are allowed."
+                    )
+                elif normalized_key in normalized_config:
+                    errors.append(f"Duplicate entry '{key}' in {path}.")
+                else:
+                    normalized_config[normalized_key] = value
+
+            number_command_types = allowed_types - {"wol"}
+            normalized_config["set_cmd"] = _normalize_number_command(
+                normalized_config.get("set_cmd"),
+                f"set_cmd in {path}",
+                number_command_types,
+                errors,
+            )
+            if "get_cmd" in normalized_config:
+                normalized_config["get_cmd"] = _normalize_number_command(
+                    normalized_config["get_cmd"],
+                    f"get_cmd in {path}",
+                    number_command_types,
+                    errors,
+                )
+
+            value_regex = normalized_config.get("value_regex")
+            if value_regex is not None:
+                if not isinstance(value_regex, str) or not value_regex:
+                    errors.append(f"value_regex in {path} must be a non-empty regular expression.")
+                else:
+                    try:
+                        re.compile(value_regex)
+                    except re.error as error:
+                        errors.append(f"Invalid value_regex in {path}: {error}")
+
+            options = normalized_config.get("options", {}) or {}
+            if not isinstance(options, dict):
+                errors.append(f"Options in {path} must be a mapping.")
+                options = {}
+
+            normalized_options = {}
+            for option_name, option_value in options.items():
+                option_name = str(option_name).lower()
+                if option_name not in number_option_names:
+                    errors.append(
+                        f"Invalid option '{option_name}' in {path}. Only {sorted(number_option_names)} are allowed."
+                    )
+                    continue
+                normalized_options[option_name] = option_value
+
+                if option_name in {"min", "max", "step"}:
+                    if option_value is not None and (
+                        isinstance(option_value, bool)
+                        or not isinstance(option_value, (int, float))
+                    ):
+                        errors.append(f"Option '{option_name}' in {path} must be a number or null.")
+                    elif option_value is not None:
+                        try:
+                            is_finite = math.isfinite(option_value)
+                        except OverflowError:
+                            is_finite = False
+                        if not is_finite:
+                            errors.append(f"Option '{option_name}' in {path} must be finite.")
+                        elif option_name == "step" and option_value < 0.000001:
+                            errors.append(f"Option 'step' in {path} must be at least 0.000001.")
+                    elif option_name == "step":
+                        errors.append(f"Option 'step' in {path} must be at least 0.000001.")
+                elif option_name == "decimals" and (
+                    isinstance(option_value, bool)
+                    or not isinstance(option_value, int)
+                    or not 0 <= option_value <= 6
+                ):
+                    errors.append(f"Option 'decimals' in {path} must be an integer from 0 to 6.")
+                elif option_name == "unit" and not isinstance(option_value, str):
+                    errors.append(f"Option 'unit' in {path} must be text.")
+                elif option_name == "display_mode" and (
+                    not isinstance(option_value, str) or option_value not in number_display_modes
+                ):
+                    errors.append(
+                        f"Option 'display_mode' in {path} must be one of {sorted(number_display_modes)}."
+                    )
+                elif option_name == "readable" and not isinstance(option_value, bool):
+                    errors.append(f"Option 'readable' in {path} must be a boolean.")
+
+            minimum = normalized_options.get("min", 0)
+            maximum = normalized_options.get("max", 100)
+            if (
+                isinstance(minimum, (int, float))
+                and not isinstance(minimum, bool)
+                and isinstance(maximum, (int, float))
+                and not isinstance(maximum, bool)
+                and minimum > maximum
+            ):
+                errors.append(f"Option 'min' in {path} must not exceed 'max'.")
+            normalized_config["options"] = normalized_options
+            if normalized_options.get("readable", True) is False and "get_cmd" in normalized_config:
+                errors.append(
+                    f"{path} cannot define get_cmd when options.readable is false."
+                )
+
+            device_class = normalized_config.get("device_class")
+            if device_class is not None and (
+                not isinstance(device_class, str) or device_class not in number_device_classes
+            ):
+                errors.append(
+                    f"Device class '{device_class}' in {path} must be one of {sorted(number_device_classes)}."
+                )
+
+            transition = normalized_config.get("transition", False)
+            if not isinstance(transition, bool):
+                errors.append(f"Transition in {path} must be a boolean.")
+                transition = False
+            normalized_config["transition"] = transition
+            if transition and not _contains_placeholder(
+                normalized_config["set_cmd"].get("Parameter"), "duration"
+            ):
+                errors.append(
+                    f"{path} requires ${{duration}} in set_cmd.Parameter when transition is true."
+                )
+
+            new_numbers[number_name] = normalized_config
+
+        entity_config["Numbers"] = new_numbers
+
     if errors:
         raise Exception("Custom entities yaml configuration validation failed with the following errors:\n" + "\n".join(errors))
 
@@ -264,7 +469,7 @@ def validate_yaml(yaml_string: str) -> dict:
         allowed_features.extend(["on", "off"])
         allowed_features.remove("on_off")
 
-    allowed_second_level = {"features", "simple commands", "selects", "tcp_response_ok", "tcp_response_error"}
+    allowed_second_level = {"features", "simple commands", "selects", "numbers", "tcp_response_ok", "tcp_response_error"}
     allowed_fourth_level = {"type", "parameter"}
     allowed_types = set([cmd.lower() for cmd in Setup.all_cmds])
 
@@ -293,7 +498,12 @@ def substitute_yaml_vars(obj, variables):
     pattern = re.compile(r"\${([^}]+)}")
 
     if isinstance(obj, str):
-        return pattern.sub(lambda m: str(variables.get(m.group(1), m.group(0))), obj)
+        return pattern.sub(
+            lambda match: match.group(0)
+            if match.group(1) in {"value", "duration"}
+            else str(variables.get(match.group(1), match.group(0))),
+            obj,
+        )
     elif isinstance(obj, list):
         return [substitute_yaml_vars(i, variables) for i in obj]
     elif isinstance(obj, dict):
@@ -327,6 +537,7 @@ class Setup:
         "custom_entities_set": False,
         "custom_entities_prefix": "remote-custom-",
         "custom_entities_select_prefix": "select-custom-",
+        "custom_entities_number_prefix": "number-custom-",
         "custom_entities_title_case_select_options": False,
         "tcp_text_timeout": 2,
         "tcp_text_response_wait": True,

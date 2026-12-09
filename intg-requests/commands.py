@@ -207,8 +207,8 @@ def update_response(response: str, cmd: str):
 
 
 
-def http_request(method: str, cmd_param: str=None | dict) -> int:
-    """Send a http requests command to the passed url with the passed data and return the status code"""
+def http_request_with_response(method: str, cmd_param: str=None | dict) -> tuple[int, str]:
+    """Send an HTTP request and return its status code and response body."""
 
     rq_ssl_verify = config.Setup.get("rq_ssl_verify")
     rq_fire_and_forget = config.Setup.get("rq_fire_and_forget")
@@ -222,7 +222,7 @@ def http_request(method: str, cmd_param: str=None | dict) -> int:
         url = params.pop("url", None)
         if not url:
             _LOG.error("No url parameter found")
-            return ucapi.StatusCodes.BAD_REQUEST
+            return ucapi.StatusCodes.BAD_REQUEST, ""
     else:
         # Normalize unicode quotes so shlex can handle pasted smart quotes
         cmd_param = normalize_quotes(cmd_param)
@@ -244,7 +244,7 @@ def http_request(method: str, cmd_param: str=None | dict) -> int:
                         _LOG.error("The parameter key is incorrectly formatted. Please use a syntax like key=\"value\" in the source parameter")
                     _LOG.error("The parameter value for \"" + key + " \" is not in the correct format. \
 Please put it in double quotes and use single quotes inside when the value itself contains double quotes")
-                    return ucapi.StatusCodes.BAD_REQUEST
+                    return ucapi.StatusCodes.BAD_REQUEST, ""
 
                 #Prevent boolean values from being passed as strings
                 if value.lower() == "true":
@@ -263,7 +263,7 @@ Please put it in double quotes and use single quotes inside when the value itsel
             url = params.pop("url", None)
             if not url:
                 _LOG.error("A url is required. Please use a syntax like url=\"http://example.com\" in the source parameter")
-                return ucapi.StatusCodes.BAD_REQUEST
+                return ucapi.StatusCodes.BAD_REQUEST, ""
 
             if "ffg" in params:
                 rq_fire_and_forget = params.pop("ffg")
@@ -304,27 +304,29 @@ Ignoring global ssl verification setting: " + str(rq_ssl_verify))
         if rq_fire_and_forget:
             _LOG.info("Got a timeout error but fire and forget mode is active. Return 200/OK status code to the remote")
             _LOG.debug("Ignored error: " + str(t))
-            return ucapi.StatusCodes.OK
+            return ucapi.StatusCodes.OK, ""
         _LOG.error("Got a timeout error from Python requests module:")
         _LOG.error(t)
-        return ucapi.StatusCodes.TIMEOUT
+        return ucapi.StatusCodes.TIMEOUT, ""
     except Exception as e:
         if rq_fire_and_forget:
             _LOG.info("Got a requests error but fire and forget mode is active. Return 200/OK status code to the remote")
             _LOG.debug("Ignored error: " + str(e))
-            return ucapi.StatusCodes.OK
+            return ucapi.StatusCodes.OK, ""
         _LOG.error("Got error message from Python requests module:")
         _LOG.error(e)
-        return ucapi.StatusCodes.CONFLICT
+        return ucapi.StatusCodes.CONFLICT, ""
+
+    if response.text != "":
+        _LOG.info("Server response: " + response.text)
 
     if response.status_code == http_codes.ok:
         _LOG.info("Sent http-" + method + " request to: " + url)
         if response.text != "":
-            _LOG.info("Server response: " + response.text)
             update_response(response.text, "http-request")
         else:
             _LOG.debug("Received 200 - OK status code")
-        return ucapi.StatusCodes.OK
+        return ucapi.StatusCodes.OK, response.text
 
     try:
         response.raise_for_status() #Check if status code in 400 or 500 range
@@ -334,18 +336,21 @@ Ignoring global ssl verification setting: " + str(rq_ssl_verify))
         if 400 <= response.status_code <= 499:
             if response.status_code == 404:
                 if response.text != "":
-                    _LOG.info("Server response: " + response.text)
                     update_response(response.text, "http-request")
-                return ucapi.StatusCodes.NOT_FOUND
-            return ucapi.StatusCodes.BAD_REQUEST
-        return ucapi.StatusCodes.SERVER_ERROR
+                return ucapi.StatusCodes.NOT_FOUND, response.text
+            return ucapi.StatusCodes.BAD_REQUEST, response.text
+        return ucapi.StatusCodes.SERVER_ERROR, response.text
 
     if response.raise_for_status() is None:
         _LOG.info("Received informational or redirection http status code: " + str(response.status_code))
         if response.text != "":
-            _LOG.info("Server response: " + response)
             update_response(response.text, "http-request")
-        return ucapi.StatusCodes.OK
+        return ucapi.StatusCodes.OK, response.text
+
+
+def http_request(method: str, cmd_param: str=None | dict) -> int:
+    """Send an HTTP request and return its status code."""
+    return http_request_with_response(method, cmd_param)[0]
 
 
 
@@ -355,8 +360,11 @@ def is_printable(s):
 
 
 
-async def tcp_text(cmd_param: str, entity_config: dict[str, Any] = None) -> str:
-    """Send a text over TCP command to the passed address and return the status code."""
+async def tcp_text_with_response(
+    cmd_param: str,
+    entity_config: dict[str, Any] = None,
+) -> tuple[int, str]:
+    """Send text over TCP and return its status code and response."""
 
     timeout = config.Setup.get("tcp_text_timeout")
     response_wait = config.Setup.get("tcp_text_response_wait")
@@ -423,7 +431,7 @@ async def tcp_text(cmd_param: str, entity_config: dict[str, Any] = None) -> str:
 
     if not address:
         _LOG.error("No address parameter found for tcp_text command")
-        return ucapi.StatusCodes.BAD_REQUEST
+        return ucapi.StatusCodes.BAD_REQUEST, ""
 
     host, port = address.split(":")
     port = int(port)
@@ -436,6 +444,7 @@ async def tcp_text(cmd_param: str, entity_config: dict[str, Any] = None) -> str:
 terminator: {repr(terminator)}")
 
     writer = None
+    response_text = ""
     try:
         reader, writer = await asyncio.open_connection(host, port)
         if data.startswith("raw="):
@@ -444,7 +453,7 @@ terminator: {repr(terminator)}")
                 writer.write(bytes.fromhex(raw_data))
             except ValueError:
                 _LOG.error("Invalid hex format in raw data: " + raw_data)
-                return ucapi.StatusCodes.BAD_REQUEST
+                return ucapi.StatusCodes.BAD_REQUEST, ""
         else:
             data = tcp_text_process_control_data(data)
             if terminator != "None":
@@ -464,12 +473,12 @@ terminator: {repr(terminator)}")
                     binary_message = received_data.hex(" ")
             except asyncio.TimeoutError:
                 _LOG.warning("Timeout while waiting for a response message from the server")
-                return ucapi.StatusCodes.TIMEOUT
+                return ucapi.StatusCodes.TIMEOUT, ""
     except Exception as e:
         _LOG.error("An error occurred while connecting to the server:")
         _LOG.error(e)
         _LOG.info("Please check if host and port are correct and can be reached from the network in which the integration is running")
-        return ucapi.StatusCodes.BAD_REQUEST
+        return ucapi.StatusCodes.BAD_REQUEST, ""
     finally:
         if writer:
             try:
@@ -486,9 +495,11 @@ terminator: {repr(terminator)}")
     if received_message != "" or binary_message != "":
         if is_printable(received_message) and received_message.strip():
             processed_message = received_message.replace("\r", "\n")
+            response_text = processed_message
             _LOG.info("Received text response: " + processed_message)
             update_response(processed_message, "tcp-text")
         else:
+            response_text = binary_message
             _LOG.info("Received binary response: " + binary_message)
             update_response(binary_message, "tcp-text")
 
@@ -498,7 +509,6 @@ terminator: {repr(terminator)}")
         error_match = False
 
         # Determine which text to use for matching (prefer processed text if available)
-        match_text = ""
         if "processed_message" in locals() and processed_message:
             match_text = processed_message
         elif received_message:
@@ -512,29 +522,34 @@ terminator: {repr(terminator)}")
                 ok_match = search(flags=IGNORECASE, pattern=response_ok, string=match_text)
             except Exception:
                 _LOG.error("Invalid regular expression for response_ok: " + repr(response_ok))
-                return ucapi.StatusCodes.BAD_REQUEST
+                return ucapi.StatusCodes.BAD_REQUEST, response_text
         if response_error:
             _LOG.debug("Expected error response defined: " + repr(response_error))
             try:
                 error_match = search(flags=IGNORECASE, pattern=response_error, string=match_text)
             except Exception:
                 _LOG.error("Invalid regular expression for response_error: " + repr(response_error))
-                return ucapi.StatusCodes.BAD_REQUEST
+                return ucapi.StatusCodes.BAD_REQUEST, response_text
 
         if ok_match and error_match:
             _LOG.warning("Received response matching both the expected ok and error response. Please refine your regular expressions")
             _LOG.info("Will return OK status code when both regexes match to avoid false positive error status codes")
-            return ucapi.StatusCodes.OK
+            return ucapi.StatusCodes.OK, response_text
         if ok_match:
             _LOG.info("Received response matching the expected ok response: " + match_text)
-            return ucapi.StatusCodes.OK
+            return ucapi.StatusCodes.OK, response_text
         if error_match:
             _LOG.info("Received response matching the expected error response: " + match_text)
-            return ucapi.StatusCodes.SERVER_ERROR
+            return ucapi.StatusCodes.SERVER_ERROR, response_text
         _LOG.warning("Did not receive a response matching either the ok or error response. Please check your regular expressions and the received response: " + match_text)
-        return ucapi.StatusCodes.BAD_REQUEST
+        return ucapi.StatusCodes.BAD_REQUEST, response_text
 
-    return ucapi.StatusCodes.OK
+    return ucapi.StatusCodes.OK, response_text
+
+
+async def tcp_text(cmd_param: str, entity_config: dict[str, Any] = None) -> str:
+    """Send text over TCP and return its status code."""
+    return (await tcp_text_with_response(cmd_param, entity_config))[0]
 
 
 

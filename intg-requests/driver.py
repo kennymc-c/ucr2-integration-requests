@@ -14,6 +14,7 @@ import config
 import media_player
 import remote
 import selects
+import number
 import setup
 import i18n
 
@@ -95,7 +96,7 @@ async def mp_cmd_handler(entity: ucapi.MediaPlayer, cmd_id: str, _params: dict[s
 
 async def add_custom_entities(custom_entities: dict[str, Any]) -> None:
     """
-    Adds custom remote and optional select entities using the custom entities configuration.
+    Adds custom remote and optional select and number entities using the custom entities configuration.
 
     :param custom_entities: dictionary of custom entities
     """
@@ -161,6 +162,37 @@ async def add_custom_entities(custom_entities: dict[str, Any]) -> None:
 
             api.available_entities.add(select_definition)
 
+        # Add number entities for each Numbers entry
+        numbers_config = entity_config.get("Numbers", {}) or {}
+        for number_name, number_config in numbers_config.items():
+            number_entity_id = config.get_custom_number_entity_id(entity_name, number_name)
+            _LOG.info(f"Adding number entity \"{number_entity_id}\"")
+
+            number_features = [ucapi.number.Features.VALUE]
+            if number_config.get("transition", False):
+                number_features.append(ucapi.number.Features.TRANSITION)
+            number_options = number_config.get("options", {})
+            number_attributes = {
+                ucapi.number.Attributes.STATE: ucapi.number.States.ON,
+                ucapi.number.Attributes.VALUE: None,
+            }
+            device_class = number_config.get("device_class")
+
+            number_definition = ucapi.Number(
+                identifier=number_entity_id,
+                name=f"{entity_name} - {number_name}",
+                features=number_features,
+                attributes=number_attributes,
+                device_class=ucapi.number.DeviceClasses(device_class) if device_class else None,
+                options=number_options,
+                description={
+                    "en": f"Number entity for {number_name} of {entity_name}",
+                    "de": f"Zahl-Entität für {number_name} von {entity_name}"
+                },
+                cmd_handler=number.number_cmd_handler
+            )
+
+            api.available_entities.add(number_definition)
 
 
 @api.listens_to(ucapi.Events.CONNECT)
@@ -275,7 +307,7 @@ async def on_subscribe_entities(entity_ids: list[str]) -> None:
 
     :param entity_ids: entity identifiers.
 
-    Just show a debug log message as there are no attributes to update.
+    Initialize subscribed custom select and number entities.
     """
     _LOG.info("Received subscribe entities event for entity ids: " + str(entity_ids))
 
@@ -283,6 +315,7 @@ async def on_subscribe_entities(entity_ids: list[str]) -> None:
 
     if config.Setup.get("custom_entities_set"):
         await selects.set_all_attributes()
+        await number.refresh_values(entity_ids)
 
 
 
@@ -314,6 +347,7 @@ def setup_logger():
     logging.getLogger("media_player").setLevel(level)
     logging.getLogger("remote").setLevel(level)
     logging.getLogger("selects").setLevel(level)
+    logging.getLogger("number").setLevel(level)
     logging.getLogger("sensor").setLevel(level)
     logging.getLogger("setup").setLevel(level)
     logging.getLogger("config").setLevel(level)

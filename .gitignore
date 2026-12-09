@@ -400,6 +400,7 @@ FodyWeavers.xsd
 # Test and config files
 config.json
 .venv/
+tests/
 manual-build+upload.sh
 data-over-tcp-receiver.py
 manual-register.sh

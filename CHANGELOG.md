@@ -5,6 +5,29 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.14.0] - 2026-12-09
+
+### Added
+
+- Added support for number entities in custom entity YAML configurations
+  - More details and examples have been added to the Readme file ([Numbers](/README.md#numbers)))
+  - Requires firmware 2.13.0
+- Added power state handling for custom remote entities when using the *send command (sequence)* commands with valid power command names (on, off, toggle)
+  - This can be useful if you need to combine power commands with the build-in remote entity command parameters (repeat, delay and hold)
+
+### Fixed
+
+- HTTP response bodies are now logged for all status codes, including non-200 responses and errors.
+- Revised Readme file
+
+### Changed
+
+- Use `--strip` pyinstaller option to reduce the integration archive filesize from 26.2 MB to 16.4 MB
+- Updated ucapi to 0.8.0
+- Updated pyyaml to 6.0.4
+- Updated actions in build workflow
+- Updated pyinstaller build image to 0.8.1
+
 ## [0.13.0] - 2026-08-24
 
 ### ⚠️ Breaking
@@ -47,7 +70,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [0.11.0] - 2026-05-28
 
-_With firmware 2.9.3 or newer you can now finally update all custom integrations through the web configurator without having to delete the integration first and re-adding all entities on your profile pages. See [Updating](/README.md#updating)._
+*With firmware 2.9.3 or newer you can now finally update all custom integrations through the web configurator without having to delete the integration first and re-adding all entities on your profile pages. See [Updating](/README.md#updating).*
 
 ### Added
 
