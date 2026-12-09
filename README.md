@@ -272,14 +272,14 @@ Entity1:
       set_cmd:
         Type: post
         Parameter:
-          url: http://102.168.1.103/api/commands
+          url: http://192.168.1.103/api/commands
           json:
             brightness: ${value}
             duration: ${duration}
         value_regex: '"json"\s*:\s*\{\s*"brightness"\s*:\s*([0-9]+(?:\.[0-9]+)?)'
       get_cmd:
         Type: get
-        Parameter: http://102.168.1.103/api/get?brightness
+        Parameter: http://192.168.1.103/api/get?brightness
       options:
         min: 0
         max: 100

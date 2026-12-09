@@ -22,7 +22,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- Use `--strip` pyinstaller option to reduce the integration archive filesize from 26.2 MB to 16.4 MB
+- Use `--strip` pyinstaller option to reduce the integration archive filesize from 27.4 MB to 16.4 MB
 - Updated ucapi to 0.8.0
 - Updated pyyaml to 6.0.4
 - Updated actions in build workflow
