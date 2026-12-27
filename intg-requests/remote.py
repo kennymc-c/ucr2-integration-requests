@@ -41,14 +41,15 @@ async def update_remote_state(entity_id: str, cmd_id: str):
         else:
             attribute = {ucapi.remote.Attributes.STATE: ucapi.remote.States.OFF}
 
-    try:
-        api_update_attributes = driver.api.configured_entities.update_attributes(entity_id, attribute)
-    except Exception as e:
-        raise Exception("Error while updating status attribute for entity id " + entity_id) from e
+    if attribute:
+        try:
+            api_update_attributes = driver.api.configured_entities.update_attributes(entity_id, attribute)
+        except Exception as e:
+            raise Exception("Error while updating status attribute for entity id " + entity_id) from e
 
-    if not api_update_attributes:
-        raise Exception("Entity " + entity_id + " not found. Please make sure it's added as a configured entity on the remote")
-    _LOG.info("Updated remote entity status attribute to " + str(attribute) + " for " + entity_id)
+        if not api_update_attributes:
+            raise Exception("Entity " + entity_id + " not found. Please make sure it's added as a configured entity on the remote")
+        _LOG.info("Updated remote entity status attribute to " + str(attribute) + " for " + entity_id)
 
 
 

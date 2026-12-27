@@ -64,8 +64,8 @@ The integration uses [uc-integration-api](https://github.com/aitatoi/integration
 
 - Send HTTP GET, POST, PATCH, PUT, DELETE, and HEAD requests to a specified URL.
   - Configure [additional command parameters](#additional-command-parameters).
-  - Treat exceptions raised while making an HTTP request as fire-and-forget and return a 200 OK status to the Remote.
-    - This is useful when a server times out, sends no response, or closes the connection after receiving a command. HTTP responses with 4xx or 5xx status codes still fail the command.
+  - Treat exceptions raised while making an HTTP request or specific status codes as fire-and-forget and return a 200 OK status to the Remote.
+    - This is useful when a server times out, sends no response or an unusual status code, or closes the connection after receiving a command.
 - Send Wake-on-LAN magic packets to one or more MAC addresses, IP addresses (IPv4 or IPv6), or hostnames (IPv4 only).
   - [Supported parameters](#supported-parameters)
   - Discover a MAC address from an IP address or hostname.
@@ -111,11 +111,11 @@ Enter the URL, including `http://` or `https://`. You can add optional parameter
 
 The server should respond with a 1xx, 2xx, or 3xx HTTP status code. If the response body is not empty, it is shown in the integration log. A 4xx or 5xx response causes the command to fail on the Remote; the error message and status code are logged.
 
-In fire-and-forget mode, the Remote always receives a 200 OK status code (see below).
+In fire-and-forget mode (see below), the Remote always receives a 200 OK status code in case of a timeout or a connection error and optionally specific http status code groups.
 
 #### Additional command parameters
 
-Most parameters from the Python `requests` module are supported, including `timeout`, `verify`, `data`, `json`, and `headers` (see the [requests parameter reference](https://requests.readthedocs.io/en/latest/api/#requests.request)). Not all parameters have been tested with this integration. Write them as `parameter=value` and separate multiple parameters with commas.
+Most parameters from the Python `requests` module are supported, including `timeout`, `verify`, `data`, `json`, and `headers` (see the [requests parameter reference](https://requests.readthedocs.io/en/latest/api/#requests.request)). Not all parameters have been tested with this integration. Write them as `parameter=value` and separate multiple parameters with commas. Timeouts longer than 10 seconds won't work as the remote core has a hard coded timeout of 10 seconds for a command response.
 
 When adding parameters, specify the URL with the `url` parameter. If a parameter value contains commas (`,`), equal signs (`=`), or quotation marks (`"` or `'`), enclose the value in double quotes and use single quotes inside it (see the [examples](#use-case-examples) below).
 
@@ -123,7 +123,7 @@ When adding parameters, specify the URL with the `url` parameter. If a parameter
 
 For a self-signed SSL certificate, disable certificate verification globally in the advanced setup or temporarily for an individual command with `verify=False`.
 
-To enable fire-and-forget mode, select the option in the integration setup or add `ffg=True` to a command. If making the request raises an exception, such as a timeout or connection error, the Remote receives a 200 OK status and the exception is logged at DEBUG level. HTTP responses with 4xx or 5xx status codes are still returned as errors and logged at ERROR level.
+To enable a global fire-and-forget mode, enable the option in the integration setup or add `ffg=True` to a command. If making the request raises an exception, such as a timeout or connection error, the Remote receives a 200 OK status and the exception is logged at DEBUG level. HTTP responses with 4xx or 5xx status codes are still returned as errors and logged at ERROR level by default. To also ignore these status codes you can change the global fire-and-forget mode in the integration setup or add a `ffg_mode=4xx`, `ffg_mode=5xx` or `ffg_mode=4xx_5xx` parameter to a command.
 
 #### Use-case examples
 
@@ -144,7 +144,7 @@ Use a regular expression configured in the advanced setup to extract part of the
 
 ### 3 - Text over TCP
 
-Text over TCP works with some home automation systems, tools such as [win-remote-control](https://github.com/moefh/win-remote-control), and protocols such as [PJLink](https://pjlink.jbmia.or.jp/english/index.html), which is used by many projectors from brands including JVC, Epson, and Optoma. You can set a command-specific timeout to override the global text-over-TCP timeout.
+Text over TCP works with some home automation systems, tools such as [win-remote-control](https://github.com/moefh/win-remote-control), and protocols such as [PJLink](https://pjlink.jbmia.or.jp/english/index.html), which is used by many projectors from brands including JVC, Epson, and Optoma. You can set a command-specific timeout to override the global text-over-TCP timeout. Timeouts longer than 10 seconds won't work as the remote core has a hard coded timeout of 10 seconds for a command response.
 
 - Generic example: `192.168.1.1:1234, "Hello World"`
 - PJLink power-on example: `192.168.1.1:4352, "%1POWR 1\r"`

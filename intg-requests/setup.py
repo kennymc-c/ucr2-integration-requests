@@ -161,6 +161,8 @@ async def show_advanced_setup(msg) -> ucapi.RequestUserInput:
         rq_timeout = config.Setup.get("rq_timeout")
         rq_ssl_verify = config.Setup.get("rq_ssl_verify")
         rq_fire_and_forget = config.Setup.get("rq_fire_and_forget")
+        rq_fire_and_forget_mode = config.Setup.get("rq_fire_and_forget_mode")
+        rq_fire_and_forget_mode_dropdown_items = config.Setup.get("rq_fire_and_forget_mode_dropdown_items")
         rq_user_agent = config.Setup.get("rq_user_agent")
         rq_response_regex = config.Setup.get("rq_response_regex")
         rq_response_nomatch_option = config.Setup.get("rq_response_nomatch_option")
@@ -170,12 +172,13 @@ async def show_advanced_setup(msg) -> ucapi.RequestUserInput:
     #Get the index of the currently stored value from the corresponding dropdown items list to set it as the default value for the dropdown
     index_tcp_text_terminator = next((i for i, d in enumerate(tcp_text_terminator_dropdown_items) if d.get("id") == tcp_text_terminator), 0)
     index_tcp_text_response_nomatch_option = next((i for i, d in enumerate(regex_nomatch_dropdown_items) if d.get("id") == tcp_text_response_nomatch_option), 0)
+    index_rq_fire_and_forget_mode = next((i for i, d in enumerate(rq_fire_and_forget_mode_dropdown_items) if d.get("id") == rq_fire_and_forget_mode), 0)
     index_rq_response_nomatch_option = next((i for i, d in enumerate(regex_nomatch_dropdown_items) if d.get("id") == rq_response_nomatch_option), 0)
 
     _LOG.debug(f"Currently stored - tcp_text_timeout: {str(tcp_text_timeout)}, tcp_text_response_wait: {str(tcp_text_response_wait)}, \
 tcp_text_terminator: {repr(tcp_text_terminator)}, tcp_text_response_nomatch_option: \
 {str(tcp_text_response_nomatch_option)}, rq_timeout: {str(rq_timeout)}, rq_ssl_verify: {str(rq_ssl_verify)}, rq_fire_and_forget: {str(rq_fire_and_forget)}, \
-rq_user_agent: {str(rq_user_agent)}, rq_response_regex: {str(rq_response_regex)}, \
+rq_fire_and_forget_mode: {str(rq_fire_and_forget_mode)}, rq_user_agent: {str(rq_user_agent)}, rq_response_regex: {str(rq_response_regex)}, \
 rq_response_nomatch_option: {str(rq_response_nomatch_option)}")
 
     config.Setup.set("setup_step", "handle_advanced")
@@ -330,11 +333,23 @@ rq_response_nomatch_option: {str(rq_response_nomatch_option)}")
             {
                 "id": "rq_fire_and_forget",
                 "label": {
-                    "en": "Ignore HTTP requests errors (fire and forget):",
-                    "de": "Fehler bei HTTP-Anfragen ignorieren (Fire and Forget):"
+                    "en": "Ignore HTTP requests timeout and connection errors (fire and forget):",
+                    "de": "Timeout- und Verbindungsfehler bei HTTP-Anfragen ignorieren (Fire and Forget):"
                     },
                 "field": {"checkbox": {
                                     "value": rq_fire_and_forget
+                                    }
+                        },
+            },
+            {
+                "id": "rq_fire_and_forget_mode",
+                "label": {
+                    "en": "Should certain http error status codes be ignored in fire-and-forget mode too:",
+                    "de": "Sollen bestimmte HTTP-Fehler-Statuscodes im Fire-and-Forget-Modus ebenfalls ignoriert werden:"
+                    },
+                "field": {"dropdown": {
+                                    "value": rq_fire_and_forget_mode_dropdown_items[index_rq_fire_and_forget_mode]["id"],
+                                    "items": rq_fire_and_forget_mode_dropdown_items
                                     }
                         },
             },
@@ -361,6 +376,7 @@ async def handle_response_advanced(msg: ucapi.UserDataResponse) -> ucapi.Request
     rq_timeout = msg.input_values["rq_timeout"]
     rq_ssl_verify = msg.input_values["rq_ssl_verify"]
     rq_fire_and_forget = msg.input_values["rq_fire_and_forget"]
+    rq_fire_and_forget_mode = msg.input_values["rq_fire_and_forget_mode"]
     rq_user_agent = msg.input_values["rq_user_agent"]
     rq_response_regex = msg.input_values["rq_response_regex"]
     rq_response_nomatch_option = msg.input_values["rq_response_nomatch_option"]
@@ -448,6 +464,14 @@ async def handle_response_advanced(msg: ucapi.UserDataResponse) -> ucapi.Request
         config.Setup.set("setup_complete", False)
         return ucapi.SetupError()
     _LOG.info("Http request response option: \"" +  str(rq_response_nomatch_option) + "\"")
+
+    try:
+        config.Setup.set("rq_fire_and_forget_mode", rq_fire_and_forget_mode)
+    except Exception as e:
+        _LOG.error(e)
+        config.Setup.set("setup_complete", False)
+        return ucapi.SetupError()
+    _LOG.info("Fire and forget mode: " +  str(rq_fire_and_forget_mode))
 
     if rq_ssl_verify == "true": #Boolean in quotes as all values are returned as strings
         try:

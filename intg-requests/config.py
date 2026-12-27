@@ -1,5 +1,6 @@
 """This module contains some fixed variables, the Setup class which includes all fixed and customizable variables"""
 
+import ast
 import json
 import math
 import os
@@ -152,6 +153,54 @@ def _normalize_number_command(command, path, allowed_types, errors):
     }
 
 
+def _parse_quoted_mapping(value):
+    """Return the mapping contained in a quoted string or None if it can't be converted unambiguously."""
+    if not isinstance(value, str):
+        return None
+    text = value.strip()
+    if not (text.startswith("{") and text.endswith("}")):
+        return None
+
+    # Python dict and JSON syntax
+    for parser in (ast.literal_eval, json.loads):
+        try:
+            parsed = parser(text)
+        except (ValueError, SyntaxError, TypeError):
+            continue
+        return parsed if isinstance(parsed, dict) else None
+
+    # YAML flow mapping syntax, e.g. {Content-Type: application/json}
+    try:
+        parsed = safe_load(text)
+    except YAMLError:
+        return None
+    # YAML reads "{a:1}" (missing space) as {"a:1": None}, so don't accept empty values here
+    if not isinstance(parsed, dict) or None in parsed.values():
+        return None
+    return parsed
+
+
+def _validate_parameter_mappings(command, path, errors):
+    """Check that json and headers in a command parameter mapping are mappings themselves.
+    Quoted strings that contain a mapping are converted into a mapping in place."""
+    for key, parameter in command.items():
+        # String parameters (e.g. a plain url) are parsed at runtime and not checked here
+        if str(key).lower() != "parameter" or not isinstance(parameter, dict):
+            continue
+        for name in ("json", "headers"):
+            if name not in parameter or isinstance(parameter[name], dict):
+                continue
+            mapping = _parse_quoted_mapping(parameter[name])
+            if mapping is not None:
+                parameter[name] = mapping
+                _LOG.warning(f"Removed the quotes around '{name}' in {path} and converted it into a mapping")
+            else:
+                errors.append(
+                    f"'{name}' in {path} must be a mapping with its own key/value pairs, "
+                    f"not a {type(parameter[name]).__name__}."
+                )
+
+
 def _contains_placeholder(value, placeholder):
     if isinstance(value, str):
         return f"${{{placeholder}}}" in value
@@ -207,6 +256,7 @@ def validate_custom_entities(entities, allowed_second_level, allowed_fourth_leve
                         f"Invalid Type '{feat_value['Type']}' in Features -> {feat_name} of entity '{entity_name}'. "
                         f"Only {sorted(allowed_types)} are allowed."
                     )
+            _validate_parameter_mappings(feat_value, f"Features -> {feat_name} of entity '{entity_name}'", errors)
             feat_name_lc = feat_name.lower()
             if feat_name_lc not in allowed_features:
                 errors.append(
@@ -239,6 +289,8 @@ def validate_custom_entities(entities, allowed_second_level, allowed_fourth_leve
                         f"Invalid type '{cmd_value['Type']}' in Simple Commands -> {cmd_name} of entity \"{entity_name}\". "
                         f"Only {sorted(allowed_types)} are allowed."
                     )
+
+            _validate_parameter_mappings(cmd_value, f"Simple Commands -> {cmd_name} of entity '{entity_name}'", errors)
 
             new_name = re.sub(pattern, "_", cmd_name).upper()[:20]
 
@@ -331,6 +383,10 @@ def validate_custom_entities(entities, allowed_second_level, allowed_fourth_leve
                     number_command_types,
                     errors,
                 )
+
+            for command_name in ("set_cmd", "get_cmd"):
+                if command_name in normalized_config:
+                    _validate_parameter_mappings(normalized_config[command_name], f"{command_name} in {path}", errors)
 
             value_regex = normalized_config.get("value_regex")
             if value_regex is not None:
@@ -560,6 +616,13 @@ class Setup:
         "rq_ssl_verify": True,
         "rq_user_agent": "uc-intg-requests",
         "rq_fire_and_forget": False,
+        "rq_fire_and_forget_mode": "default",
+        "rq_fire_and_forget_mode_dropdown_items": [
+                                                {"id": "default", "label": {"en": "Only timeouts and connection errors", "de": "Nur Timeouts und Verbindungsfehler"}},
+                                                {"id": "4xx", "label": {"en": "Include 4xx codes", "de": "4xx Codes mit einschließen"}},
+                                                {"id": "5xx", "label": {"en": "Include 5xx codes", "de": "5xx Codes mit einschließen"}},
+                                                {"id": "4xx_5xx", "label": {"en": "Include 4xx & 5xx", "de": "4xx & 5xx Codes mit einschließen"}}
+                                                ],
         "rq_response_regex": "",
         "rq_response_nomatch_option": "full",
         "id-rq-sensor": "http-response",
@@ -594,12 +657,13 @@ class Setup:
     }
     __setters = ["standby", "setup_complete", "setup_reconfigure", "tcp_text_timeout", "tcp_text_response_wait", "tcp_text_terminator", \
                 "tcp_text_response_regex", "tcp_text_response_nomatch_option", "rq_timeout", "rq_user_agent", "rq_ssl_verify", \
-                "rq_fire_and_forget", "rq_response_regex", "rq_response_nomatch_option", "custom_entities", "custom_entities_set", \
+                "rq_fire_and_forget", "rq_fire_and_forget_mode", "rq_response_regex", "rq_response_nomatch_option", "custom_entities", "custom_entities_set", \
                 "custom_entities_title_case_select_options", "bundle_mode", "cfg_path", "yaml_path", "setup_step"]
     #Skip runtime only related values in config file
     __storers = ["setup_complete", "tcp_text_timeout", "tcp_text_response_wait", "tcp_text_terminator", \
                 "tcp_text_response_regex", "tcp_text_response_nomatch_option", "rq_timeout", "rq_user_agent", "rq_ssl_verify", "rq_fire_and_forget", \
-                "rq_response_regex", "rq_response_nomatch_option", "custom_entities", "custom_entities_set", "custom_entities_title_case_select_options"]
+                "rq_fire_and_forget_mode", "rq_response_regex", "rq_response_nomatch_option", "custom_entities", "custom_entities_set", \
+                "custom_entities_title_case_select_options"]
 
     all_cmds = ["get", "post", "patch", "put", "delete", "head", "wol", "tcp-text"]
     rq_ids = [__conf["id-rq-sensor"], __conf["id-get"], __conf["id-post"], __conf["id-patch"], __conf["id-put"], __conf["id-delete"], __conf["id-head"]]
@@ -812,6 +876,14 @@ The Default value " + str(Setup.get("rq_ssl_verify")) + " will be used")
                 else:
                     _LOG.debug("Skip loading fire_and_forget as it has not been changed during setup. \
 The Default value " + str(Setup.get("rq_fire_and_forget")) + " will be used")
+
+                if "rq_fire_and_forget_mode" in configfile:
+                    Setup.__conf["rq_fire_and_forget_mode"] = configfile["rq_fire_and_forget_mode"]
+                    _LOG.info("Loaded custom fire_and_forget_mode: " + str(configfile["rq_fire_and_forget_mode"]) + " \
+                    flag into runtime storage from " + Setup.__conf["cfg_path"])
+                else:
+                    _LOG.debug("Skip loading fire_and_forget_mode as it has not been changed during setup. \
+The Default value " + str(Setup.get("rq_fire_and_forget_mode")) + " will be used")
 
                 if "rq_response_regex" in configfile:
                     Setup.__conf["rq_response_regex"] = configfile["rq_response_regex"]

@@ -5,7 +5,17 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## Unreleased
+## [0.14.1] - 2026-12-27
+
+### Added
+
+- Added a fire and forget mode setting to decide which http status codes should additionally be ignored. In previous versions only timeouts and connection errors could be ignored which is still the default setting
+- Added a validation for the json and headers parameters of HTTP request commands in custom entity configurations. Both have to be mappings. Strings and lists are rejected when saving the configuration
+  - A quoted mapping (e.g. headers: "{'Content-Type': 'application/json'}") is automatically converted into a mapping and a warning is shown in the integration log. Existing configurations are only checked and converted when a changed configuration is saved in the setup
+
+### Fixed
+
+- Fixed command specific fire and forget parameters in custom entities configuration causing an exception
 
 ### Changed
 

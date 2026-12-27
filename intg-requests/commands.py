@@ -212,6 +212,7 @@ def http_request_with_response(method: str, cmd_param: str=None | dict) -> tuple
 
     rq_ssl_verify = config.Setup.get("rq_ssl_verify")
     rq_fire_and_forget = config.Setup.get("rq_fire_and_forget")
+    rq_fire_and_forget_mode = config.Setup.get("rq_fire_and_forget_mode")
     rq_timeout = config.Setup.get("rq_timeout")
     rq_user_agent = config.Setup.get("rq_user_agent")
 
@@ -265,28 +266,35 @@ Please put it in double quotes and use single quotes inside when the value itsel
                 _LOG.error("A url is required. Please use a syntax like url=\"http://example.com\" in the source parameter")
                 return ucapi.StatusCodes.BAD_REQUEST, ""
 
-            if "ffg" in params:
-                rq_fire_and_forget = params.pop("ffg")
-                _LOG.debug("Custom fire and forget setting " +  str(rq_fire_and_forget) + " defined with 'ffg' command parameter. \
-Ignoring global setting: " + str(config.Setup.get("rq_fire_and_forget")))
+    if "ffg" in params:
+        rq_fire_and_forget = params.pop("ffg")
+        params = {k: v for k, v in params.items() if k != "ffg"}  # Remove ffg from params as it is not a valid requests parameter and only used for the integration
+        _LOG.debug("Custom fire and forget setting: '" +  str(rq_fire_and_forget) + "' defined with 'ffg' command parameter. \
+Ignoring global setting: '" + str(config.Setup.get("rq_fire_and_forget")) + "'")
+
+    if "ffg_mode" in params:
+        rq_fire_and_forget_mode = params.pop("ffg_mode")
+        params = {k: v for k, v in params.items() if k != "ffg_mode"}  # Remove ffg_mode from params as it is not a valid requests parameter and only used for the integration
+        _LOG.debug("Custom fire and forget mode: '" +  str(rq_fire_and_forget_mode) + "' defined with 'ffg_mode' command parameter. \
+Ignoring global setting: '" + str(config.Setup.get("rq_fire_and_forget_mode")) + "'")
 
     if "headers" in params:
         if "User-Agent" not in params["headers"]:
             params["headers"].update({"User-Agent": rq_user_agent})
         else:
-            _LOG.info("Custom user agent defined in headers command parameter. Ignoring global http requests user agent: " + rq_user_agent)
+            _LOG.info("Custom user agent defined in headers command parameter. Ignoring global http requests user agent: '" + rq_user_agent + "'")
     else:
         params["headers"] = {"User-Agent": rq_user_agent}
 
     if "timeout" in params:
-        _LOG.info("Custom timeout of " +  str(params["timeout"]) + " seconds defined with 'timeout' command parameter. \
-Ignoring global http requests timeout of " + str(rq_timeout) + " seconds")
+        _LOG.info("Custom timeout of '" +  str(params["timeout"]) + "' seconds defined with 'timeout' command parameter. \
+Ignoring global http requests timeout of '" + str(rq_timeout) + "' seconds")
     else:
         params["timeout"] = rq_timeout
 
     if "verify" in params:
-        _LOG.info("Custom SSL verification setting " +  str(params["verify"]) + " defined with 'verify' command parameter. \
-Ignoring global ssl verification setting: " + str(rq_ssl_verify))
+        _LOG.info("Custom SSL verification setting: '" +  str(params["verify"]) + "' defined with 'verify' command parameter. \
+Ignoring global ssl verification setting: '" + str(rq_ssl_verify) + "'")
         if not params["verify"]:
             #Deactivate SSL verify warning message
             urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
@@ -295,14 +303,14 @@ Ignoring global ssl verification setting: " + str(rq_ssl_verify))
         if not rq_ssl_verify:
             urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
 
-    _LOG.debug("Sending http request:")
-    _LOG.debug("method: " + method + ", fire_and_forget: " + str(rq_fire_and_forget) + ", url: " + url + ", params: " + str(params))
+    _LOG.debug("Sending http request: method: " + method + ", fire_and_forget: " + str(rq_fire_and_forget) + ", \
+fire_and_forget_mode: " + str(rq_fire_and_forget_mode) + ", url: " + url + ", params: " + str(params))
 
     try:
         response = request(method, url, **params)
     except rq_exceptions.Timeout as t:
         if rq_fire_and_forget:
-            _LOG.info("Got a timeout error but fire and forget mode is active. Return 200/OK status code to the remote")
+            _LOG.info("Got a timeout error but fire and forget mode is enabled. Return a 200/OK status code to the remote instead")
             _LOG.debug("Ignored error: " + str(t))
             return ucapi.StatusCodes.OK, ""
         _LOG.error("Got a timeout error from Python requests module:")
@@ -310,10 +318,10 @@ Ignoring global ssl verification setting: " + str(rq_ssl_verify))
         return ucapi.StatusCodes.TIMEOUT, ""
     except Exception as e:
         if rq_fire_and_forget:
-            _LOG.info("Got a requests error but fire and forget mode is active. Return 200/OK status code to the remote")
+            _LOG.info("Got a requests error but fire and forget mode is enabled. Return a 200/OK status code to the remote instead")
             _LOG.debug("Ignored error: " + str(e))
             return ucapi.StatusCodes.OK, ""
-        _LOG.error("Got error message from Python requests module:")
+        _LOG.error("Received an error message from Python requests module:")
         _LOG.error(e)
         return ucapi.StatusCodes.CONFLICT, ""
 
@@ -329,20 +337,41 @@ Ignoring global ssl verification setting: " + str(rq_ssl_verify))
         return ucapi.StatusCodes.OK, response.text
 
     try:
-        response.raise_for_status() #Check if status code in 400 or 500 range
+        response.raise_for_status() #Check if status code is in 400 or 500 range
     except rq_exceptions.HTTPError as e:
-        _LOG.error("Got error message from Python requests module:")
-        _LOG.error(e)
+        if rq_fire_and_forget_mode not in [i["id"] for i in config.Setup.get("rq_fire_and_forget_mode_dropdown_items")]:
+            _LOG.error("No valid fire and forget mode defined (" + str(rq_fire_and_forget_mode) + ")")
         if 400 <= response.status_code <= 499:
             if response.status_code == 404:
                 if response.text != "":
                     update_response(response.text, "http-request")
+                if rq_fire_and_forget and rq_fire_and_forget_mode in ["4xx", "4xx_5xx"]:
+                    _LOG.debug("Error message from the server: " + str(e))
+                    _LOG.info("Received a 404 (Not Found) error http status code but fire and forget mode includes it. Return a 200/OK status code to the remote instead")
+                    return ucapi.StatusCodes.OK, response.text
+                _LOG.error("Error message from the server: " + str(e))
+                _LOG.error("Received a 404 (Not Found) error http status code (" + str(response.status_code) + ")")
                 return ucapi.StatusCodes.NOT_FOUND, response.text
+            if rq_fire_and_forget and rq_fire_and_forget_mode in ["4xx", "4xx_5xx"]:
+                _LOG.info("Received a 4xx error http status code (" + str(response.status_code) + ") \
+but fire and forget mode includes them. Return a 200/OK status code to the remote instead")
+                _LOG.debug("Error message from the server: " + str(e))
+                return ucapi.StatusCodes.OK, response.text
+            _LOG.error("Error message from the server: " + str(e))
+            _LOG.error("Received a 4xx error http status code (" + str(response.status_code) + ")")
             return ucapi.StatusCodes.BAD_REQUEST, response.text
-        return ucapi.StatusCodes.SERVER_ERROR, response.text
+        if 500 <= response.status_code <= 599:
+            if rq_fire_and_forget and rq_fire_and_forget_mode in ["5xx", "4xx_5xx"]:
+                _LOG.debug("Error message from the server: " + str(e))
+                _LOG.info("Received a 5xx error http status code (" + str(response.status_code) + ") \
+but fire and forget mode includes them. Return a 200/OK status code to the remote instead")
+                return ucapi.StatusCodes.OK, response.text
+            _LOG.error("Error message from the server: " + str(e))
+            _LOG.error("Received a 5xx error http status code (" + str(response.status_code) + ")")
+            return ucapi.StatusCodes.SERVER_ERROR, response.text
 
     if response.raise_for_status() is None:
-        _LOG.info("Received informational or redirection http status code: " + str(response.status_code))
+        _LOG.info("Received informational or redirection http status code (" + str(response.status_code) + ")")
         if response.text != "":
             update_response(response.text, "http-request")
         return ucapi.StatusCodes.OK, response.text
