@@ -16,6 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - Fixed command specific fire and forget parameters in custom entities configuration causing an exception
+- Reduced the maximum command timeout from 30 to 10 seconds as this is how long the remote core waits for a command response
 
 ### Changed
 

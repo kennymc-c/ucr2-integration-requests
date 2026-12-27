@@ -197,13 +197,13 @@ rq_response_nomatch_option: {str(rq_response_nomatch_option)}")
             {
                 "id": "tcp_text_timeout",
                 "label": {
-                        "en": "Timeout for Text over TCP (max. 30 seconds):",
-                        "de": "Timeout für Text über TCP (max. 30 Sekunden):"
+                        "en": "Timeout for Text over TCP (max. 10 seconds):",
+                        "de": "Timeout für Text über TCP (max. 10 Sekunden):"
                         },
                 "field": {"number": {
                                 "value": tcp_text_timeout,
                                 "min": 1,
-                                "max": 30,
+                                "max": 10,
                                 "steps": 1,
                                 "decimals": 1,
                                 "unit":
@@ -268,13 +268,13 @@ rq_response_nomatch_option: {str(rq_response_nomatch_option)}")
             {
                 "id": "rq_timeout",
                 "label": {
-                        "en": "Timeout for HTTP requests (max. 30 seconds):",
-                        "de": "Timeout für HTTP-Anfragen (max. 30 Sekunden):"
+                        "en": "Timeout for HTTP requests (max. 10 seconds):",
+                        "de": "Timeout für HTTP-Anfragen (max. 10 Sekunden):"
                         },
                 "field": {"number": {
                                 "value": rq_timeout,
                                 "min": 1,
-                                "max": 30,
+                                "max": 10,
                                 "steps": 1,
                                 "decimals": 1,
                                 "unit":
